@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MoneyShare</title>
+<style>
+body{margin:0;font-family:Arial;background:#f5f6fa;color:#222}
+header{background:#6c5ce7;color:white;padding:25px;text-align:center}
+.balance{margin:20px;background:white;border-radius:18px;padding:25px;text-align:center;box-shadow:0 3px 10px #ddd}
+.balance h1{margin:10px;font-size:32px}
+button{border:0;border-radius:12px;padding:14px;margin:7px;font-size:16px;background:#6c5ce7;color:white}
+.card{margin:20px;background:white;border-radius:18px;padding:20px;box-shadow:0 3px 10px #ddd}
+nav{position:fixed;bottom:0;width:100%;background:white;display:flex;justify-content:space-around;padding:12px 0}
+nav button{background:none;color:#555;margin:0}
+main{padding-bottom:80px}
+</style>
+</head>
+
+<body>
+
+<header>
+<h2>💰 MoneyShare</h2>
+<p>Ứng dụng điểm thưởng</p>
+</header>
+
+<main>
+
+<div class="balance">
+<p>Số dư của bạn</p>
+<h1 id="diem">0</h1>
+<p>điểm</p>
+</div>
+
+<div class="card">
+<h3>🎁 Nhận thưởng</h3>
+<button onclick="nhanThuong()">Nhận thưởng</button>
+<button onclick="xemQuangCao()">📺 Xem quảng cáo</button>
+</div>
+
+<div class="card">
+<h3>💸 Rút điểm</h3>
+<button onclick="rutTien()">Rút tiền</button>
+</div>
+
+<div class="card">
+<h3>📜 Lịch sử</h3>
+<div id="lichsu">Chưa có giao dịch</div>
+</div>
+
+</main>
+
+<nav>
+<button>🏠 Trang chủ</button>
+<button>👤 Tôi</button>
+</nav>
+
+<script>
+let diem = Number(localStorage.getItem("diem")) || 0;
+
+function hienThi(){
+ document.getElementById("diem").innerText = diem;
+ localStorage.setItem("diem",diem);
+}
+
+function nhanThuong(){
+ diem += 100;
+ themLichSu("+100 điểm");
+ hienThi();
+}
+
+function xemQuangCao(){
+ diem += 50;
+ themLichSu("+50 điểm (demo)");
+ hienThi();
+}
+
+function rutTien(){
+ if(diem < 10000){
+   alert("Bạn cần đủ 10.000 điểm để rút.");
+ }else{
+   alert("Chức năng rút tiền đang ở chế độ thử nghiệm.");
+ }
+}
+
+function themLichSu(text){
+ document.getElementById("lichsu").innerText = text;
+}
+
+hienThi();
+</script>
+
+</body>
+</html>
