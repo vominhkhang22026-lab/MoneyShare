@@ -1,0 +1,1495 @@
+import json
+import os
+from datetime import datetime
+
+from telegram import Update, ReplyKeyboardMarkup
+from telegram.ext import (
+    Application,
+    CommandHandler,
+    MessageHandler,
+    ContextTypes,
+    filters,
+)
+
+# ============================================================
+# CẤU HÌNH
+# ============================================================
+
+TOKEN = "8666993857:AAGzeSrctBpA5RCq3dKprbmXTJi7uE0ZWeo"
+ADMIN_ID = 8911013249
+DATA_FILE = "data.json"
+
+
+# ============================================================
+# DỮ LIỆU
+# ============================================================
+
+def load_data():
+    default = {
+        "users": {},
+        "receive_requests": [],
+        "withdraw_requests": [],
+    }
+
+    if not os.path.exists(DATA_FILE):
+        return default
+
+    try:
+        with open(DATA_FILE, "r", encoding="utf-8") as f:
+            loaded = json.load(f)
+
+        if not isinstance(loaded, dict):
+            return default
+
+        loaded.setdefault("users", {})
+        loaded.setdefault("receive_requests", [])
+        loaded.setdefault("withdraw_requests", [])
+
+        return loaded
+
+    except Exception:
+        return default
+
+
+data = load_data()
+
+
+def save_data():
+    with open(DATA_FILE, "w", encoding="utf-8") as f:
+        json.dump(
+            data,
+            f,
+            ensure_ascii=False,
+            indent=2
+        )
+
+
+def get_user(user_id):
+    uid = str(user_id)
+
+    if uid not in data["users"]:
+        data["users"][uid] = {
+            "balance": 0.0,
+            "history": []
+        }
+
+    user = data["users"][uid]
+
+    user.setdefault("balance", 0.0)
+    user.setdefault("history", [])
+
+    save_data()
+
+    return user
+
+
+def add_history(user_id, text):
+    user = get_user(user_id)
+
+    user["history"].append({
+        "time": datetime.now().strftime(
+            "%Y-%m-%d %H:%M:%S"
+        ),
+        "text": text
+    })
+
+    save_data()
+
+
+def now():
+    return datetime.now().strftime(
+        "%Y-%m-%d %H:%M:%S"
+    )
+
+
+def fmt(amount):
+    return f"{float(amount):.4f}"
+
+
+def is_admin(user_id):
+    return user_id == ADMIN_ID
+
+
+def next_request_id(requests):
+    if not requests:
+        return 1
+
+    return max(
+        int(r.get("request_id", 0))
+        for r in requests
+    ) + 1
+
+
+# ============================================================
+# BÀN PHÍM USER
+# ============================================================
+
+def main_keyboard():
+    return ReplyKeyboardMarkup(
+        [
+            ["📥 GỬI YÊU CẦU NHẬN USDT"],
+            ["💰 SỐ DƯ"],
+            ["💵 RÚT USDT"],
+            ["📜 LỊCH SỬ"]
+        ],
+        resize_keyboard=True
+    )
+
+
+# ============================================================
+# START
+# ============================================================
+
+async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+
+    context.user_data.clear()
+
+    get_user(
+        update.effective_user.id
+    )await update.message.reply_text(
+        "🤖 CHECK USDT BSC\n\n"
+        "CHỌN CHỨC NĂNG BÊN DƯỚI:",
+        reply_markup=main_keyboard()
+    )
+
+
+# ============================================================
+# GỬI YÊU CẦU NHẬN USDT
+# ============================================================
+
+async def receive_usdt(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE
+):
+
+    context.user_data.clear()
+
+    context.user_data["state"] = "receive_id"
+
+    await update.message.reply_text(
+        "📥 GỬI YÊU CẦU NHẬN USDT\n\n"
+        "BƯỚC 1/3\n\n"
+        "🆔 NHẬP ID TELEGRAM:"
+    )
+
+
+# ============================================================
+# SỐ DƯ
+# ============================================================
+
+async def balance(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE
+):
+
+    context.user_data.clear()
+
+    user = get_user(
+        update.effective_user.id
+    )
+
+    await update.message.reply_text(
+        "💰 SỐ DƯ CỦA BẠN\n\n"
+        f"💵 SỐ DƯ HIỆN TẠI: "
+        f"{fmt(user['balance'])} USDT",
+        reply_markup=main_keyboard()
+    )
+
+
+# ============================================================
+# RÚT USDT
+# ============================================================
+
+async def withdraw(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE
+):
+
+    context.user_data.clear()
+
+    context.user_data["state"] = "withdraw_id"
+
+    await update.message.reply_text(
+        "💵 RÚT USDT\n\n"
+        "BƯỚC 1/2\n\n"
+        "🆔 NHẬP ID TELEGRAM:"
+    )
+
+
+# ============================================================
+# LỊCH SỬ
+# ============================================================
+
+async def history(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE
+):
+
+    context.user_data.clear()
+
+    user = get_user(
+        update.effective_user.id
+    )
+
+    if not user["history"]:
+
+        await update.message.reply_text(
+            "📜 LỊCH SỬ\n\n"
+            "CHƯA CÓ GIAO DỊCH NÀO.",
+            reply_markup=main_keyboard()
+        )
+
+        return
+
+    lines = [
+        "📜 LỊCH SỬ GIAO DỊCH",
+        ""
+    ]
+
+    for item in user["history"][-20:]:
+
+        lines.append(
+            f"• {item['time']} - "
+            f"{item['text']}"
+        )
+
+    await update.message.reply_text(
+        "\n".join(lines),
+        reply_markup=main_keyboard()
+    )
+
+
+# ============================================================
+# XỬ LÝ TIN NHẮN USER
+# ============================================================
+
+async def message_handler(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE
+):
+
+    if not update.message:
+        return
+
+    if not update.message.text:
+        return
+
+    text = update.message.text.strip()
+
+    user_id = update.effective_user.id
+
+    state = context.user_data.get("state")
+
+
+    # ========================================================
+    # NÚT CHÍNH# ========================================================
+
+    if text == "📥 GỬI YÊU CẦU NHẬN USDT":
+
+        await receive_usdt(
+            update,
+            context
+        )
+
+        return
+
+
+    if text == "💰 SỐ DƯ":
+
+        await balance(
+            update,
+            context
+        )
+
+        return
+
+
+    if text == "💵 RÚT USDT":
+
+        await withdraw(
+            update,
+            context
+        )
+
+        return
+
+
+    if text == "📜 LỊCH SỬ":
+
+        await history(
+            update,
+            context
+        )
+
+        return
+
+
+    # ========================================================
+    # NHẬN USDT - BƯỚC 1
+    # ========================================================
+
+    if state == "receive_id":
+
+        if not text.isdigit():
+
+            await update.message.reply_text(
+                "❌ ID TELEGRAM KHÔNG HỢP LỆ.\n\n"
+                "ID PHẢI LÀ SỐ.\n"
+                "VUI LÒNG NHẬP LẠI."
+            )
+
+            return
+
+
+        context.user_data["receive_id"] = text
+
+        context.user_data["state"] = (
+            "receive_task"
+        )
+
+
+        await update.message.reply_text(
+            "📋 BƯỚC 2/3\n\n"
+            "NHẬP NHIỆM VỤ ĐÃ LÀM:"
+        )
+
+        return
+
+
+    # ========================================================
+    # NHẬN USDT - BƯỚC 2
+    # ========================================================
+
+    if state == "receive_task":
+
+        if not text:
+
+            await update.message.reply_text(
+                "❌ NHIỆM VỤ KHÔNG ĐƯỢC ĐỂ TRỐNG."
+            )
+
+            return
+
+
+        context.user_data["receive_task"] = text
+
+        context.user_data["state"] = (
+            "receive_amount"
+        )
+
+
+        await update.message.reply_text(
+            "💵 BƯỚC 3/3\n\n"
+            "NHẬP SỐ USDT MUỐN NHẬN:\n\n"
+            "VÍ DỤ: 0.5"
+        )
+
+        return
+
+
+    # ========================================================
+    # NHẬN USDT - BƯỚC 3
+    # ========================================================
+
+    if state == "receive_amount":
+
+        try:
+
+            amount = float(
+                text.replace(",", ".")
+            )
+
+            if amount <= 0:
+                raise ValueError
+
+        except (ValueError, TypeError):
+
+            await update.message.reply_text(
+                "❌ SỐ USDT KHÔNG HỢP LỆ.\n"
+                "VUI LÒNG NHẬP LẠI.\n"
+                "VÍ DỤ: 0.5"
+            )
+
+            return
+
+
+        request = {
+
+            "request_id":
+                next_request_id(
+                    data["receive_requests"]
+                ),
+
+            "user_id":
+                user_id,
+
+            "user_name":
+                update.effective_user.full_name,
+
+            "receive_id":
+                context.user_data["receive_id"],
+
+            "task":
+                context.user_data["receive_task"],"amount":
+                amount,
+
+            "status":
+                "CHO_DUYET",
+
+            "time":
+                now()
+        }
+
+
+        # LƯU YÊU CẦU
+
+        data["receive_requests"].append(
+            request
+        )
+
+
+        # LƯU LỊCH SỬ NGAY
+
+        add_history(
+            user_id,
+            f"YÊU CẦU NHẬN "
+            f"{fmt(amount)} USDT - CHỜ DUYỆT"
+        )
+
+
+        # THÔNG BÁO ADMIN
+
+        admin_message = (
+
+            "📥 YÊU CẦU NHẬN USDT\n\n"
+
+            f"🔢 MÃ YÊU CẦU: "
+            f"#{request['request_id']}\n"
+
+            f"👤 USER: "
+            f"{request['user_name']}\n"
+
+            f"🆔 USER ID: "
+            f"{user_id}\n"
+
+            f"🆔 ID NHẬN: "
+            f"{request['receive_id']}\n"
+
+            f"📋 NHIỆM VỤ: "
+            f"{request['task']}\n"
+
+            f"💵 SỐ USDT: "
+            f"{fmt(amount)}\n"
+
+            "⏳ TRẠNG THÁI: CHỜ DUYỆT"
+        )
+
+
+        try:
+
+            await context.bot.send_message(
+                chat_id=ADMIN_ID,
+                text=admin_message
+            )
+
+        except Exception as e:
+
+            print(
+                "LỖI GỬI ADMIN:",
+                e
+            )
+
+
+        save_data()
+
+        context.user_data.clear()
+
+
+        await update.message.reply_text(
+
+            "✅ ĐÃ GỬI YÊU CẦU NHẬN USDT!\n\n"
+
+            f"💵 SỐ TIỀN: "
+            f"{fmt(amount)} USDT\n"
+
+            "⏳ TRẠNG THÁI: "
+            "CHỜ ADMIN DUYỆT.",
+
+            reply_markup=main_keyboard()
+        )
+
+        return
+
+
+    # ========================================================
+    # RÚT USDT - BƯỚC 1
+    # ========================================================
+
+    if state == "withdraw_id":
+
+        if not text.isdigit():
+
+            await update.message.reply_text(
+                "❌ ID TELEGRAM KHÔNG HỢP LỆ.\n\n"
+                "ID PHẢI LÀ SỐ.\n"
+                "VUI LÒNG NHẬP LẠI."
+            )
+
+            return
+
+
+        context.user_data["withdraw_id"] = text
+
+        context.user_data["state"] = (
+            "withdraw_amount"
+        )
+
+
+        await update.message.reply_text(
+
+            "💵 BƯỚC 2/2\n\n"
+
+            "NHẬP SỐ USDT MUỐN RÚT:\n\n"
+
+            "TỐI THIỂU: 0.1 USDT\n"
+
+            "VÍ DỤ: 0.5"
+        )
+
+        return
+
+
+    # ========================================================
+    # RÚT USDT - BƯỚC 2
+    # ========================================================
+
+    if state == "withdraw_amount":
+
+        try:
+
+            amount = float(
+                text.replace(",", ".")
+            )
+
+        except (ValueError, TypeError):
+
+            await update.message.reply_text(
+                "❌ SỐ USDT KHÔNG HỢP LỆ.\n"
+                "VÍ DỤ: 0.5"
+            )
+
+            return
+
+
+        if amount < 0.1:
+
+            await update.message.reply_text("❌ SỐ TIỀN RÚT "
+                "TỐI THIỂU LÀ 0.1 USDT."
+            )
+
+            return
+
+
+        user = get_user(user_id)
+
+
+        if amount > user["balance"]:
+
+            await update.message.reply_text(
+
+                "❌ SỐ DƯ KHÔNG ĐỦ.\n\n"
+
+                f"💰 SỐ DƯ: "
+                f"{fmt(user['balance'])} USDT"
+            )
+
+            return
+
+
+        # ====================================================
+        # TRỪ NGAY KHI GỬI YÊU CẦU
+        # ====================================================
+
+        user["balance"] -= amount
+
+
+        request = {
+
+            "request_id":
+                next_request_id(
+                    data["withdraw_requests"]
+                ),
+
+            "user_id":
+                user_id,
+
+            "user_name":
+                update.effective_user.full_name,
+
+            "withdraw_id":
+                context.user_data["withdraw_id"],
+
+            "amount":
+                amount,
+
+            "status":
+                "CHO_DUYET",
+
+            "time":
+                now()
+        }
+
+
+        # LƯU YÊU CẦU
+
+        data["withdraw_requests"].append(
+            request
+        )
+
+
+        # LƯU LỊCH SỬ NGAY
+
+        add_history(
+            user_id,
+            f"YÊU CẦU RÚT "
+            f"{fmt(amount)} USDT - CHỜ DUYỆT"
+        )
+
+
+        # THÔNG BÁO ADMIN
+
+        admin_message = (
+
+            "💵 YÊU CẦU RÚT USDT\n\n"
+
+            f"🔢 MÃ YÊU CẦU: "
+            f"#{request['request_id']}\n"
+
+            f"👤 USER: "
+            f"{request['user_name']}\n"
+
+            f"🆔 USER ID: "
+            f"{user_id}\n"
+
+            f"🆔 ID NHẬN: "
+            f"{request['withdraw_id']}\n"
+
+            f"💵 SỐ USDT: "
+            f"{fmt(amount)}\n"
+
+            "⏳ TRẠNG THÁI: CHỜ DUYỆT\n\n"
+
+            "⚠️ ADMIN TỰ CHUYỂN USDT."
+        )
+
+
+        try:
+
+            await context.bot.send_message(
+                chat_id=ADMIN_ID,
+                text=admin_message
+            )
+
+        except Exception as e:
+
+            print(
+                "LỖI GỬI ADMIN:",
+                e
+            )
+
+
+        save_data()
+
+        context.user_data.clear()
+
+
+        await update.message.reply_text(
+
+            "✅ ĐÃ GỬI YÊU CẦU RÚT!\n\n"
+
+            f"💵 SỐ TIỀN: "
+            f"{fmt(amount)} USDT\n"
+
+            f"💰 SỐ DƯ CÒN LẠI: "
+            f"{fmt(user['balance'])} USDT\n"
+
+            "⏳ TRẠNG THÁI: "
+            "CHỜ ADMIN XỬ LÝ.\n\n"
+
+            "⚠️ SỐ DƯ ĐÃ ĐƯỢC TRỪ NGAY.",
+
+            reply_markup=main_keyboard()
+        )
+
+        return
+
+
+    # ========================================================
+    # KHÔNG CÓ QUY TRÌNH
+    # ========================================================
+
+    await update.message.reply_text(
+        "VUI LÒNG CHỌN MỘT CHỨC NĂNG:",
+        reply_markup=main_keyboard())
+
+
+# ============================================================
+# ADMIN: /add
+# ============================================================
+
+async def admin_add(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE
+):
+
+    if not is_admin(
+        update.effective_user.id
+    ):
+        return
+
+
+    if len(context.args) != 2:
+
+        await update.message.reply_text(
+            "CÁCH DÙNG:\n"
+            "/add ID SỐ_USDT\n\n"
+            "VÍ DỤ:\n"
+            "/add 123456789 0.5"
+        )
+
+        return
+
+
+    try:
+
+        target_id = int(
+            context.args[0]
+        )
+
+        amount = float(
+            context.args[1].replace(",", ".")
+        )
+
+        if amount <= 0:
+            raise ValueError
+
+    except (ValueError, TypeError):
+
+        await update.message.reply_text(
+            "❌ DỮ LIỆU KHÔNG HỢP LỆ."
+        )
+
+        return
+
+
+    user = get_user(target_id)
+
+    user["balance"] += amount
+
+
+    add_history(
+        target_id,
+        f"NHẬN +{fmt(amount)} USDT"
+    )
+
+
+    await update.message.reply_text(
+
+        "✅ ĐÃ CỘNG USDT\n\n"
+
+        f"🆔 USER: {target_id}\n"
+
+        f"💵 +{fmt(amount)} USDT\n"
+
+        f"💰 SỐ DƯ: "
+        f"{fmt(user['balance'])} USDT"
+    )
+
+
+# ============================================================
+# ADMIN: /ramove
+# ============================================================
+
+async def admin_ramove(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE
+):
+
+    if not is_admin(
+        update.effective_user.id
+    ):
+        return
+
+
+    if len(context.args) != 2:
+
+        await update.message.reply_text(
+
+            "CÁCH DÙNG:\n"
+
+            "/ramove ID SỐ_USDT\n\n"
+
+            "VÍ DỤ:\n"
+
+            "/ramove 123456789 0.5"
+        )
+
+        return
+
+
+    try:
+
+        target_id = int(
+            context.args[0]
+        )
+
+        amount = float(
+            context.args[1].replace(",", ".")
+        )
+
+        if amount <= 0:
+            raise ValueError
+
+    except (ValueError, TypeError):
+
+        await update.message.reply_text(
+            "❌ DỮ LIỆU KHÔNG HỢP LỆ."
+        )
+
+        return
+
+
+    user = get_user(target_id)
+
+
+    if amount > user["balance"]:
+
+        await update.message.reply_text(
+            "❌ SỐ DƯ USER KHÔNG ĐỦ."
+        )
+
+        return
+
+
+    user["balance"] -= amount
+
+
+    add_history(
+        target_id,
+        f"TRỪ -{fmt(amount)} USDT"
+    )
+
+
+    await update.message.reply_text(
+
+        "✅ ĐÃ TRỪ USDT\n\n"
+
+        f"🆔 USER: {target_id}\n"
+
+        f"💵 -{fmt(amount)} USDT\n"
+
+        f"💰 SỐ DƯ: "
+        f"{fmt(user['balance'])} USDT"
+    )
+
+
+# ============================================================
+# ADMIN: /check
+# ============================================================
+
+async def admin_check(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE
+):
+
+    if not is_admin(
+        update.effective_user.id
+    ):return
+
+
+    if len(context.args) != 1:
+
+        await update.message.reply_text(
+            "CÁCH DÙNG:\n"
+            "/check ID"
+        )
+
+        return
+
+
+    try:
+
+        target_id = int(
+            context.args[0]
+        )
+
+    except ValueError:
+
+        await update.message.reply_text(
+            "❌ ID KHÔNG HỢP LỆ."
+        )
+
+        return
+
+
+    user = get_user(target_id)
+
+
+    await update.message.reply_text(
+
+        "👤 THÔNG TIN USER\n\n"
+
+        f"🆔 ID: {target_id}\n"
+
+        f"💰 SỐ DƯ: "
+        f"{fmt(user['balance'])} USDT"
+    )
+
+
+# ============================================================
+# ADMIN: /checklenhnhan
+# ============================================================
+
+async def admin_checklenhnhan(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE
+):
+
+    if not is_admin(
+        update.effective_user.id
+    ):
+        return
+
+
+    requests = data[
+        "receive_requests"
+    ]
+
+
+    if not requests:
+
+        await update.message.reply_text(
+            "📥 CHƯA CÓ YÊU CẦU NHẬN USDT."
+        )
+
+        return
+
+
+    lines = [
+        "📥 TẤT CẢ YÊU CẦU NHẬN USDT",
+        ""
+    ]
+
+
+    for r in requests[-50:]:
+
+        lines.append(
+            f"🔢 #{r['request_id']} | "
+            f"{r['status']}"
+        )
+
+        lines.append(
+            f"👤 {r['user_name']}"
+        )
+
+        lines.append(
+            f"🆔 USER ID: {r['user_id']}"
+        )
+
+        lines.append(
+            f"🆔 ID NHẬN: {r['receive_id']}"
+        )
+
+        lines.append(
+            f"📋 NHIỆM VỤ: {r['task']}"
+        )
+
+        lines.append(
+            f"💵 {fmt(r['amount'])} USDT"
+        )
+
+        lines.append(
+            f"🕒 {r['time']}"
+        )
+
+        lines.append(
+            "--------------------"
+        )
+
+
+    await update.message.reply_text(
+        "\n".join(lines)
+    )
+
+
+# ============================================================
+# ADMIN: /checklenhrut
+# ============================================================
+
+async def admin_checklenhrut(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE
+):
+
+    if not is_admin(
+        update.effective_user.id
+    ):
+        return
+
+
+    requests = data[
+        "withdraw_requests"
+    ]
+
+
+    if not requests:
+
+        await update.message.reply_text(
+            "💵 CHƯA CÓ YÊU CẦU RÚT USDT."
+        )
+
+        return
+
+
+    lines = [
+        "💵 TẤT CẢ YÊU CẦU RÚT USDT",
+        ""
+    ]
+
+
+    for r in requests[-50:]:
+
+        lines.append(
+            f"🔢 #{r['request_id']} | "
+            f"{r['status']}"
+        )
+
+        lines.append(
+            f"👤 {r['user_name']}"
+        )
+
+        lines.append(
+            f"🆔 USER ID: {r['user_id']}"
+        )
+
+        lines.append(
+            f"🆔 ID NHẬN: {r['withdraw_id']}"
+        )
+
+        lines.append(
+            f"💵 {fmt(r['amount'])} USDT"
+        )
+
+        lines.append(f"🕒 {r['time']}"
+        )
+
+        lines.append(
+            "--------------------"
+        )
+
+
+    await update.message.reply_text(
+        "\n".join(lines)
+    )
+
+
+# ============================================================
+# ADMIN: /checkrut
+# ============================================================
+
+async def admin_checkrut(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE
+):
+
+    await admin_checklenhrut(
+        update,
+        context
+    )
+
+
+# ============================================================
+# ADMIN: /duyetnhan
+# ============================================================
+
+async def admin_duyetnhan(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE
+):
+
+    if not is_admin(
+        update.effective_user.id
+    ):
+        return
+
+
+    if len(context.args) != 1:
+
+        await update.message.reply_text(
+            "CÁCH DÙNG:\n"
+            "/duyetnhan MÃ_YÊU_CẦU"
+        )
+
+        return
+
+
+    try:
+
+        request_id = int(
+            context.args[0]
+        )
+
+    except ValueError:
+
+        await update.message.reply_text(
+            "❌ MÃ YÊU CẦU KHÔNG HỢP LỆ."
+        )
+
+        return
+
+
+    request = next(
+        (
+            r for r in data["receive_requests"]
+            if r["request_id"] == request_id
+        ),
+        None
+    )
+
+
+    if request is None:
+
+        await update.message.reply_text(
+            "❌ KHÔNG TÌM THẤY YÊU CẦU."
+        )
+
+        return
+
+
+    if request["status"] != "CHO_DUYET":
+
+        await update.message.reply_text(
+            f"❌ YÊU CẦU #{request_id} "
+            "ĐÃ ĐƯỢC XỬ LÝ.\n"
+            f"TRẠNG THÁI: {request['status']}"
+        )
+
+        return
+
+
+    user = get_user(
+        request["user_id"]
+    )
+
+    amount = float(
+        request["amount"]
+    )
+
+
+    # CỘNG USDT KHI DUYỆT
+
+    user["balance"] += amount
+
+
+    # ĐỔI TRẠNG THÁI
+
+    request["status"] = "THANH_CONG"
+
+    request["approved_time"] = now()
+
+
+    # LƯU LỊCH SỬ
+
+    add_history(
+        request["user_id"],
+        f"NHẬN +{fmt(amount)} USDT - "
+        "THÀNH CÔNG"
+    )
+
+
+    save_data()
+
+
+    await update.message.reply_text(
+
+        "✅ ĐÃ DUYỆT YÊU CẦU NHẬN\n\n"
+
+        f"🔢 MÃ: #{request_id}\n"
+
+        f"🆔 USER: "
+        f"{request['user_id']}\n"
+
+        f"💵 +{fmt(amount)} USDT\n"
+
+        f"💰 SỐ DƯ: "
+        f"{fmt(user['balance'])} USDT\n"
+
+        "✅ TRẠNG THÁI: THÀNH CÔNG"
+    )
+
+
+    # THÔNG BÁO USER
+
+    try:
+
+        await context.bot.send_message(
+
+            chat_id=request["user_id"],
+
+            text=(
+
+                "✅ YÊU CẦU NHẬN USDT "
+                "ĐÃ ĐƯỢC DUYỆT!\n\n"
+
+                f"💵 +{fmt(amount)} USDT\n"
+
+                f"💰 SỐ DƯ: "
+                f"{fmt(user['balance'])} USDT\n"
+
+                "✅ TRẠNG THÁI: THÀNH CÔNG"
+            )
+        )
+
+    except Exception as e:
+
+        print("KHÔNG THỂ THÔNG BÁO USER:",
+            e
+        )
+
+
+# ============================================================
+# ADMIN: /duyetrut
+# ============================================================
+
+async def admin_duyetrut(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE
+):
+
+    if not is_admin(
+        update.effective_user.id
+    ):
+        return
+
+
+    if len(context.args) != 1:
+
+        await update.message.reply_text(
+            "CÁCH DÙNG:\n"
+            "/duyetrut MÃ_YÊU_CẦU"
+        )
+
+        return
+
+
+    try:
+
+        request_id = int(
+            context.args[0]
+        )
+
+    except ValueError:
+
+        await update.message.reply_text(
+            "❌ MÃ YÊU CẦU KHÔNG HỢP LỆ."
+        )
+
+        return
+
+
+    request = next(
+        (
+            r for r in data["withdraw_requests"]
+            if r["request_id"] == request_id
+        ),
+        None
+    )
+
+
+    if request is None:
+
+        await update.message.reply_text(
+            "❌ KHÔNG TÌM THẤY YÊU CẦU."
+        )
+
+        return
+
+
+    if request["status"] != "CHO_DUYET":
+
+        await update.message.reply_text(
+            f"❌ YÊU CẦU #{request_id} "
+            "ĐÃ ĐƯỢC XỬ LÝ.\n"
+            f"TRẠNG THÁI: {request['status']}"
+        )
+
+        return
+
+
+    # TIỀN ĐÃ TRỪ KHI USER GỬI YÊU CẦU
+
+    request["status"] = "THANH_CONG"
+
+    request["approved_time"] = now()
+
+
+    add_history(
+        request["user_id"],
+        f"RÚT {fmt(request['amount'])} USDT - "
+        "THÀNH CÔNG"
+    )
+
+
+    save_data()
+
+
+    await update.message.reply_text(
+
+        "✅ ĐÃ DUYỆT YÊU CẦU RÚT\n\n"
+
+        f"🔢 MÃ: #{request_id}\n"
+
+        f"🆔 USER: "
+        f"{request['user_id']}\n"
+
+        f"💵 {fmt(request['amount'])} USDT\n"
+
+        "✅ TRẠNG THÁI: THÀNH CÔNG\n\n"
+
+        "⚠️ ADMIN TỰ CHUYỂN USDT."
+    )
+
+
+    # THÔNG BÁO USER
+
+    try:
+
+        await context.bot.send_message(
+
+            chat_id=request["user_id"],
+
+            text=(
+
+                "✅ YÊU CẦU RÚT USDT "
+                "ĐÃ ĐƯỢC DUYỆT!\n\n"
+
+                f"💵 {fmt(request['amount'])} USDT\n"
+
+                "✅ TRẠNG THÁI: THÀNH CÔNG\n\n"
+
+                "💸 ADMIN ĐÃ XÁC NHẬN "
+                "YÊU CẦU."
+            )
+        )
+
+    except Exception as e:
+
+        print(
+            "KHÔNG THỂ THÔNG BÁO USER:",
+            e
+        )
+
+
+# ============================================================
+# CHẠY BOT
+# ============================================================
+
+def main():
+
+    print("BOT ĐANG CHẠY...")
+
+
+    app = (
+        Application
+        .builder()
+        .token(TOKEN)
+        .build()
+    )
+
+
+    # USER
+
+    app.add_handler(
+        CommandHandler(
+            "start",
+            start
+        )
+    )
+
+
+    # ADMIN
+
+    app.add_handler(
+        CommandHandler(
+            "add",
+            admin_add
+        )
+    )app.add_handler(
+        CommandHandler(
+            "ramove",
+            admin_ramove
+        )
+    )
+
+    app.add_handler(
+        CommandHandler(
+            "check",
+            admin_check
+        )
+    )
+
+    app.add_handler(
+        CommandHandler(
+            "checklenhnhan",
+            admin_checklenhnhan
+        )
+    )
+
+    app.add_handler(
+        CommandHandler(
+            "checklenhrut",
+            admin_checklenhrut
+        )
+    )
+
+    app.add_handler(
+        CommandHandler(
+            "checkrut",
+            admin_checkrut
+        )
+    )
+
+    app.add_handler(
+        CommandHandler(
+            "duyetnhan",
+            admin_duyetnhan
+        )
+    )
+
+    app.add_handler(
+        CommandHandler(
+            "duyetrut",
+            admin_duyetrut
+        )
+    )
+
+
+    # TIN NHẮN USER
+
+    app.add_handler(
+        MessageHandler(
+            filters.TEXT & ~filters.COMMAND,
+            message_handler
+        )
+    )
+
+
+    app.run_polling()
+
+
+# ============================================================
+# MAIN
+# ============================================================
+
+if __name__ == "__main__":
+    main()
